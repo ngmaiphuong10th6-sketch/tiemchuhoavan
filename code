@@ -1,0 +1,533 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Sparkles, BookOpen, PenTool, Key, User, 
+  ChevronRight, Lock, Download, Play, 
+  Brain, LayoutDashboard, FileText, 
+  LogOut, ShoppingBag, X,
+  Heart, Star, GraduationCap,
+  Eye, ListChecks, ArrowLeft, Clock, 
+  Feather, Library, Mail, BarChart3, Users, PlusCircle, Video
+} from 'lucide-react';
+
+/**
+ * TIỆM CHỮ 𐙚 - VERSION 1.0.0
+ * Một ứng dụng học tập dành cho khối C (Văn, Sử, Địa)
+ * Tích hợp: Thư viện tài liệu, Phòng luyện đề, và Chấm bài bằng AI.
+ */
+
+// --- Cấu hình & Dữ liệu Giả lập ---
+const apiKey = ""; // API Key sẽ được môi trường tự động điền khi chạy
+
+const SUBJECTS = ["Văn", "Sử", "Địa"];
+const GRADES = ["10", "11", "12"];
+
+const DOCUMENTS = [
+  { id: 'd1', title: "Ebook NLVH: Tư duy từ khóa 9+", price: 150000, category: "Văn", grade: "12", pages: 120, format: "PDF", code: "VAN12_9PLUS", description: "Cẩm nang chuyên sâu về các kỹ thuật khai thác từ khóa trong nghị luận văn học.", preview: "Đây là nội dung xem trước của tài liệu: Tư duy từ khóa giúp bạn liên kết các luận điểm..." },
+  { id: 'd2', title: "Sơ đồ tư duy Lịch sử 11 - Toàn tập", price: 85000, category: "Sử", grade: "11", pages: 35, format: "PDF", code: "SU11_MAP", description: "Toàn bộ kiến thức giai đoạn kháng chiến chống Pháp qua hình ảnh trực quan.", preview: "Xem trước sơ đồ: Cuộc kháng chiến 1858 tại Đà Nẵng..." },
+  { id: 'd3', title: "Kỹ năng xử lý số liệu Địa lí 10", price: 60000, category: "Địa", grade: "10", pages: 40, format: "PDF", code: "DIA10_DATA", description: "Hướng dẫn vẽ biểu đồ và nhận xét bảng số liệu chuẩn xác.", preview: "Cách tính năng suất, mật độ dân số..." },
+  { id: 'd4', title: "Phân tích tác phẩm Truyện Kiều (Văn 10)", price: 95000, category: "Văn", grade: "10", pages: 80, format: "PDF", code: "VAN10_KIEU", description: "Tổng hợp các bài văn mẫu và sơ đồ nhân vật Thúy Kiều.", preview: "Phân tích đoạn trích Trao Duyên..." },
+];
+
+const EXAMS = [
+  { id: 'e1', title: "Đề thi thử THPTQG - Môn Sử", category: "Sử", grade: "12", type: "trắc nghiệm", questions: 40, time: 50, code: "EXAM_SU_2024", canTry: true },
+  { id: 'e2', title: "Luyện Nghị luận Văn học - Vợ Chồng A Phủ", category: "Văn", grade: "12", type: "tự luận", questions: 1, time: 90, code: "EXAM_VAN_APHU", canTry: true },
+  { id: 'e3', title: "Kiểm tra 1 tiết Địa lý - Lớp 11", category: "Địa", grade: "11", type: "trắc nghiệm", questions: 30, time: 45, code: "EXAM_DIA_11", canTry: false },
+];
+
+const App = () => {
+  // --- State Management ---
+  const [user, setUser] = useState(null);
+  const [authMode, setAuthMode] = useState(null); 
+  const [activeTab, setActiveTab] = useState('home');
+  const [unlockedItems, setUnlockedItems] = useState([]);
+  const [toast, setToast] = useState(null);
+  const [accessCodeInput, setAccessCodeInput] = useState("");
+  
+  const [selectedGrade, setSelectedGrade] = useState("12");
+  const [selectedSubject, setSelectedSubject] = useState("Văn");
+
+  const [viewItem, setViewItem] = useState(null); 
+  const [activeExam, setActiveExam] = useState(null);
+  const [essayAnswer, setEssayAnswer] = useState("");
+  const [aiResult, setAiResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // --- Helpers ---
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    const email = e.target.email.value;
+    setUser({ name: email.split('@')[0], email, role: email.includes('admin') ? 'admin' : 'student' });
+    setAuthMode(null);
+    showToast("Chào mừng bạn quay trở lại!");
+  };
+
+  const handleVerifyCode = () => {
+    const allItems = [...DOCUMENTS, ...EXAMS];
+    const item = allItems.find(i => i.code === accessCodeInput);
+    if (item) {
+      if (!unlockedItems.includes(accessCodeInput)) {
+        setUnlockedItems([...unlockedItems, accessCodeInput]);
+        showToast(`Đã mở khóa thành công!`);
+      } else {
+        showToast("Mã này đã được kích hoạt trước đó.", "info");
+      }
+      setAccessCodeInput("");
+    } else {
+      showToast("Mã không hợp lệ. Vui lòng kiểm tra lại.", "error");
+    }
+  };
+
+  const checkUnlocked = (code) => unlockedItems.includes(code);
+
+  const handleGradeEssay = async () => {
+    if (!essayAnswer.trim()) return showToast("Vui lòng nhập nội dung bài viết!", "error");
+    
+    setLoading(true);
+    const systemPrompt = "Bạn là một giáo viên dạy Văn chuyên nghiệp. Hãy chấm bài văn nghị luận xã hội/văn học. Trả về kết quả dưới dạng JSON có cấu trúc: { score: number, pros: string[], cons: string[], advice: string }";
+    
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Chấm bài sau: "${essayAnswer}"` }] }],
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
+
+      const data = await response.json();
+      const resultText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      setAiResult(JSON.parse(resultText));
+      showToast("Đã chấm bài xong!");
+    } catch (e) {
+      showToast("Có lỗi xảy ra khi kết nối AI.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // --- Filtering ---
+  const filteredDocs = DOCUMENTS.filter(d => d.grade === selectedGrade && d.category === selectedSubject);
+  const filteredExams = EXAMS.filter(e => e.grade === selectedGrade && e.category === selectedSubject);
+
+  return (
+    <div className="min-h-screen bg-[#FFFBFB] font-sans text-gray-800 selection:bg-rose-100">
+      {/* Navigation */}
+      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-rose-50 px-6 py-4">
+        <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-8">
+            <div className="flex items-center gap-2 cursor-pointer" onClick={() => setActiveTab('home')}>
+              <div className="w-9 h-9 bg-rose-500 rounded-xl flex items-center justify-center text-white shadow-lg">
+                <Feather size={18} />
+              </div>
+              <h1 className="text-xl font-bold italic text-[#880E4F] tracking-tight">Tiệm Chữ 𐙚</h1>
+            </div>
+            <div className="hidden md:flex gap-6 text-[11px] font-bold text-gray-400 uppercase tracking-widest">
+              {['home', 'docs', 'exams'].map((tab) => (
+                <button 
+                  key={tab}
+                  onClick={() => setActiveTab(tab)} 
+                  className={`transition-colors hover:text-rose-500 ${activeTab === tab ? 'text-rose-500' : ''}`}
+                >
+                  {tab === 'home' ? 'Trang chủ' : tab === 'docs' ? 'Tài liệu' : 'Luyện đề'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="hidden sm:flex bg-rose-50 p-1 rounded-xl border border-rose-100">
+              <input 
+                value={accessCodeInput} 
+                onChange={e => setAccessCodeInput(e.target.value)} 
+                placeholder="Nhập mã..." 
+                className="bg-transparent px-3 text-[10px] w-28 outline-none font-bold placeholder:text-rose-200" 
+              />
+              <button onClick={handleVerifyCode} className="bg-rose-500 text-white px-3 py-1.5 rounded-lg text-[9px] font-bold uppercase shadow-sm">Kích hoạt</button>
+            </div>
+            {user ? (
+              <div className="flex items-center gap-3 pl-2 border-l border-rose-100">
+                <div className="text-right hidden sm:block">
+                  <p className="text-[10px] font-bold text-gray-700">{user.name}</p>
+                  <p className="text-[8px] text-gray-400 uppercase tracking-tighter">{user.role}</p>
+                </div>
+                <button onClick={() => setUser(null)} className="text-gray-300 hover:text-rose-500 transition-colors"><LogOut size={18}/></button>
+              </div>
+            ) : (
+              <button onClick={() => setAuthMode('login')} className="text-[10px] font-bold uppercase tracking-widest text-[#880E4F] hover:bg-rose-50 px-4 py-2 rounded-xl transition-all">Đăng nhập</button>
+            )}
+          </div>
+        </div>
+      </nav>
+
+      {/* Hero Section */}
+      {activeTab === 'home' && (
+        <div className="animate-in fade-in duration-1000">
+          <header className="max-w-4xl mx-auto pt-20 pb-32 px-6 text-center space-y-8">
+            <div className="inline-flex items-center gap-2 bg-rose-50 px-4 py-2 rounded-full border border-rose-100 text-[10px] font-bold tracking-widest text-rose-500 uppercase">
+               <Sparkles size={12}/> Kiến tạo hành trình khối C
+            </div>
+            <h1 className="text-5xl md:text-7xl font-serif italic font-bold text-gray-900 leading-[1.1]">
+              Nơi lưu giữ những<br/>trang chữ dịu dàng
+            </h1>
+            <p className="max-w-lg mx-auto text-base text-gray-500 font-medium italic leading-relaxed">
+              Từ những bài giảng sâu sắc đến hệ thống tài liệu tinh gọn, Tiệm Chữ đồng hành cùng bạn trên con đường chinh phục giấc mơ đại học.
+            </p>
+            <div className="flex flex-wrap justify-center gap-4 pt-6">
+              <button onClick={() => setActiveTab('docs')} className="bg-[#880E4F] text-white px-10 py-4 rounded-2xl text-xs font-bold shadow-xl shadow-rose-200 hover:-translate-y-1 transition-all">Khám phá tài liệu</button>
+              <button onClick={() => setActiveTab('exams')} className="bg-white border border-rose-100 text-rose-500 px-10 py-4 rounded-2xl text-xs font-bold hover:bg-rose-50 transition-all">Luyện tập ngay</button>
+            </div>
+          </header>
+        </div>
+      )}
+
+      {/* Main Content (Docs & Exams) */}
+      {(activeTab === 'docs' || activeTab === 'exams') && (
+        <main className="max-w-7xl mx-auto py-12 px-6 flex flex-col md:flex-row gap-10">
+          {/* Filters Sidebar */}
+          <aside className="w-full md:w-64 space-y-6">
+            <section className="bg-white p-6 rounded-3xl border border-rose-50 shadow-sm">
+              <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-6 flex items-center gap-2">
+                <LayoutDashboard size={14}/> Lọc kiến thức
+              </h4>
+              <div className="space-y-6">
+                <div>
+                  <label className="text-[9px] font-black text-rose-300 uppercase block mb-3">Khối lớp</label>
+                  <div className="flex flex-col gap-2">
+                    {GRADES.map(g => (
+                      <button 
+                        key={g} 
+                        onClick={() => setSelectedGrade(g)} 
+                        className={`px-4 py-3 rounded-xl text-xs font-bold transition-all text-left ${selectedGrade === g ? 'bg-rose-500 text-white shadow-md' : 'text-gray-400 hover:bg-rose-50'}`}
+                      >
+                        Lớp {g}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[9px] font-black text-rose-300 uppercase block mb-3">Môn học</label>
+                  <div className="flex flex-col gap-2">
+                    {SUBJECTS.map(s => (
+                      <button 
+                        key={s} 
+                        onClick={() => setSelectedSubject(s)} 
+                        className={`px-4 py-3 rounded-xl text-xs font-bold transition-all text-left ${selectedSubject === s ? 'bg-[#880E4F] text-white shadow-md' : 'text-gray-400 hover:bg-rose-50'}`}
+                      >
+                        Môn {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </aside>
+
+          {/* Listings */}
+          <section className="flex-1 space-y-10">
+            <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-rose-50 pb-8">
+              <div>
+                <h2 className="text-3xl font-bold font-serif text-[#880E4F]">
+                  {activeTab === 'docs' ? 'Thư viện Tài liệu' : 'Phòng Luyện Đề'}
+                </h2>
+                <p className="text-xs text-gray-400 mt-1 italic">Đang hiển thị nội dung Lớp {selectedGrade} • {selectedSubject}</p>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-bold text-rose-300 uppercase bg-rose-50/50 px-4 py-2 rounded-full">
+                <Sparkles size={12}/> Nội dung chọn lọc
+              </div>
+            </header>
+
+            {activeTab === 'docs' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredDocs.length > 0 ? filteredDocs.map(doc => (
+                  <article key={doc.id} className="bg-white rounded-[2rem] border border-rose-50 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col group">
+                    <div className="aspect-[4/3] bg-rose-50 flex items-center justify-center relative">
+                      <FileText size={48} className="text-rose-100 group-hover:scale-110 transition-transform duration-500"/>
+                      <span className="absolute top-4 left-4 bg-white/90 backdrop-blur px-3 py-1 rounded-full text-[8px] font-bold text-rose-500 uppercase">{doc.format}</span>
+                    </div>
+                    <div className="p-6 flex-1 flex flex-col">
+                      <h4 className="font-bold text-gray-800 text-sm leading-snug mb-2 group-hover:text-rose-600 transition-colors">{doc.title}</h4>
+                      <div className="flex items-center gap-4 text-[9px] font-bold text-gray-300 uppercase mt-auto pb-4">
+                        <span className="flex items-center gap-1"><BookOpen size={10}/> {doc.pages} trang</span>
+                        <span className="text-rose-400 font-black">{doc.price.toLocaleString()}đ</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => setViewItem({ ...doc, type: 'preview' })} className="flex-1 bg-rose-50 text-rose-500 py-3 rounded-xl text-[9px] font-bold uppercase hover:bg-rose-100 transition-colors">Xem thử</button>
+                        <button onClick={() => setViewItem({ ...doc, type: 'buy' })} className="flex-1 bg-rose-500 text-white py-3 rounded-xl text-[9px] font-bold uppercase shadow-sm hover:bg-rose-600 transition-colors">Mua mã</button>
+                      </div>
+                    </div>
+                  </article>
+                )) : (
+                  <div className="col-span-full py-20 text-center text-gray-300 italic text-sm border-2 border-dashed border-rose-50 rounded-[3rem]">Chưa có tài liệu nào trong mục này...</div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredExams.length > 0 ? filteredExams.map(exam => (
+                  <div key={exam.id} className="bg-white p-5 rounded-3xl border border-rose-50 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-6 hover:border-rose-200 transition-all group">
+                    <div className="flex items-center gap-5">
+                      <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-inner transition-transform group-hover:scale-105 ${exam.type === 'trắc nghiệm' ? 'bg-amber-400' : 'bg-rose-400'}`}>
+                        {exam.type === 'trắc nghiệm' ? <ListChecks size={24}/> : <PenTool size={24}/>}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-gray-800 text-sm mb-1">{exam.title}</h4>
+                        <div className="flex items-center gap-3 text-[9px] font-bold text-gray-300 uppercase tracking-wider">
+                          <span className="bg-gray-50 px-2 py-0.5 rounded-md">{exam.questions} Câu hỏi</span>
+                          <span className="bg-gray-50 px-2 py-0.5 rounded-md">{exam.time} Phút</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex gap-3">
+                      {exam.canTry && (
+                        <button onClick={() => setActiveExam({ ...exam, isTrial: true })} className="bg-rose-50 text-rose-500 px-6 py-3 rounded-xl text-[9px] font-bold uppercase hover:bg-rose-100 border border-rose-100 transition-colors">Thi thử</button>
+                      )}
+                      <button 
+                        onClick={() => checkUnlocked(exam.code) ? setActiveExam(exam) : showToast("Bạn cần kích hoạt mã để vào phòng thi chính!", "info")} 
+                        className="bg-[#880E4F] text-white px-6 py-3 rounded-xl text-[9px] font-bold uppercase shadow-sm hover:bg-black transition-all"
+                      >
+                        Vào thi
+                      </button>
+                    </div>
+                  </div>
+                )) : (
+                  <div className="py-20 text-center text-gray-300 italic text-sm border-2 border-dashed border-rose-50 rounded-[3rem]">Đang cập nhật đề thi...</div>
+                )}
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {/* Exam Interface (Overlay) */}
+      {activeExam && (
+        <div className="fixed inset-0 z-[100] bg-white overflow-y-auto animate-in slide-in-from-bottom-5">
+           <div className="max-w-4xl mx-auto py-12 px-6 h-full flex flex-col">
+              <nav className="flex justify-between items-center mb-10">
+                 <button onClick={() => { setActiveExam(null); setAiResult(null); setEssayAnswer(""); }} className="flex items-center gap-2 text-gray-400 hover:text-rose-500 font-bold text-[10px] uppercase tracking-widest transition-colors">
+                   <ArrowLeft size={16}/> Hủy làm bài
+                 </button>
+                 <div className="px-6 py-2.5 bg-rose-500 text-white rounded-full font-bold text-xs flex items-center gap-2 shadow-lg shadow-rose-100">
+                   <Clock size={14}/> {activeExam.time}:00 {activeExam.isTrial && "(Bản thử)"}
+                 </div>
+              </nav>
+
+              <div className="bg-rose-50/50 p-8 md:p-12 rounded-[3rem] border border-rose-100 flex-1 flex flex-col shadow-inner">
+                 <header className="text-center mb-12">
+                   <h2 className="text-2xl font-bold font-serif text-[#880E4F] mb-2">{activeExam.title}</h2>
+                   <div className="w-12 h-1 bg-rose-200 mx-auto rounded-full"></div>
+                 </header>
+                 
+                 {activeExam.type === 'tự luận' ? (
+                   <div className="space-y-8 flex-1 flex flex-col">
+                      <div className="p-8 bg-white rounded-[2rem] border border-rose-100 text-sm italic text-gray-500 leading-relaxed relative">
+                        <PenTool size={16} className="absolute -top-2 -left-2 text-rose-300 bg-white rounded-full p-1"/>
+                        {activeExam.isTrial ? "[ĐỀ THỬ]: Anh/chị hãy viết đoạn văn (khoảng 200 chữ) trình bày suy nghĩ về ý nghĩa của sự thấu cảm trong cuộc sống hiện nay." : "Nội dung đề bài đang được bảo mật bởi Tiệm Chữ."}
+                      </div>
+
+                      {!aiResult ? (
+                        <>
+                          <textarea 
+                            value={essayAnswer} 
+                            onChange={e => setEssayAnswer(e.target.value)}
+                            placeholder="Thả hồn vào những dòng chữ của riêng bạn..."
+                            className="w-full flex-1 p-8 rounded-[2rem] bg-white border border-rose-100 outline-none focus:ring-4 ring-rose-50 transition-all resize-none text-sm leading-[2] font-medium placeholder:text-rose-100"
+                          />
+                          <button 
+                            onClick={handleGradeEssay} 
+                            disabled={loading} 
+                            className="w-full bg-[#880E4F] text-white py-5 rounded-2xl font-bold text-[11px] uppercase tracking-[0.2em] shadow-2xl shadow-rose-200 flex items-center justify-center gap-3 active:scale-95 transition-all disabled:opacity-50"
+                          >
+                            {loading ? <Sparkles size={16} className="animate-spin"/> : <Brain size={18}/>} 
+                            {loading ? 'Hệ thống đang thẩm định...' : 'Nộp bài & Chấm AI'}
+                          </button>
+                        </>
+                      ) : (
+                        <div className="animate-in zoom-in-95 space-y-6">
+                           <div className="bg-white p-8 rounded-[2rem] border-2 border-rose-100 shadow-xl">
+                              <div className="flex items-center justify-between mb-8">
+                                 <h3 className="text-xl font-bold text-rose-600">Kết quả đánh giá</h3>
+                                 <div className="w-16 h-16 bg-rose-500 rounded-full flex items-center justify-center text-white text-2xl font-black shadow-lg">
+                                    {aiResult.score}
+                                 </div>
+                              </div>
+                              <div className="grid md:grid-cols-2 gap-6 mb-8">
+                                 <div className="bg-green-50 p-6 rounded-2xl">
+                                    <h4 className="text-[10px] font-black text-green-600 uppercase mb-3">Ưu điểm</h4>
+                                    <ul className="text-xs space-y-2 text-green-800">
+                                       {aiResult.pros.map((p, i) => <li key={i} className="flex gap-2"><span>•</span> {p}</li>)}
+                                    </ul>
+                                 </div>
+                                 <div className="bg-amber-50 p-6 rounded-2xl">
+                                    <h4 className="text-[10px] font-black text-amber-600 uppercase mb-3">Cần cải thiện</h4>
+                                    <ul className="text-xs space-y-2 text-amber-800">
+                                       {aiResult.cons.map((c, i) => <li key={i} className="flex gap-2"><span>•</span> {c}</li>)}
+                                    </ul>
+                                 </div>
+                              </div>
+                              <div className="p-6 bg-rose-50 rounded-2xl italic text-xs text-rose-900 leading-relaxed border border-rose-100">
+                                 <strong className="block mb-2 not-italic text-[10px] uppercase font-black">Lời khuyên từ Tiệm:</strong>
+                                 {aiResult.advice}
+                              </div>
+                           </div>
+                           <button onClick={() => {setAiResult(null); setEssayAnswer("")}} className="w-full py-4 text-[10px] font-black text-rose-300 uppercase tracking-widest hover:text-rose-500 transition-colors">Làm đề khác</button>
+                        </div>
+                      )}
+                   </div>
+                 ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-gray-300 space-y-4">
+                       <div className="w-20 h-20 bg-rose-50 rounded-full flex items-center justify-center animate-pulse"><ListChecks size={32} className="text-rose-100"/></div>
+                       <p className="italic text-sm">Hệ thống đang nạp dữ liệu câu hỏi trắc nghiệm...</p>
+                    </div>
+                 )}
+              </div>
+           </div>
+        </div>
+      )}
+
+      {/* Buy/Preview Modal */}
+      {viewItem && (
+        <div className="fixed inset-0 z-[100] bg-rose-950/20 backdrop-blur-md flex items-center justify-center p-4">
+           <div className="bg-white w-full max-w-lg rounded-[3rem] shadow-2xl p-10 space-y-8 animate-in zoom-in-95 duration-300">
+              <header className="flex justify-between items-start">
+                 <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-500 shadow-inner"><FileText size={24}/></div>
+                    <div>
+                       <h3 className="font-bold text-gray-800 text-sm leading-tight">{viewItem.title}</h3>
+                       <div className="flex gap-2 mt-1">
+                          <span className="text-[8px] font-black text-rose-300 uppercase bg-rose-50 px-2 py-0.5 rounded-md">{viewItem.category}</span>
+                          <span className="text-[8px] font-black text-rose-300 uppercase bg-rose-50 px-2 py-0.5 rounded-md">Lớp {viewItem.grade}</span>
+                       </div>
+                    </div>
+                 </div>
+                 <button onClick={() => setViewItem(null)} className="p-2 text-gray-300 hover:text-rose-500 transition-colors"><X size={20}/></button>
+              </header>
+
+              {viewItem.type === 'preview' ? (
+                <div className="space-y-6">
+                   <h4 className="text-[10px] font-black text-rose-400 uppercase tracking-widest flex items-center gap-2">
+                     <Eye size={12}/> Nội dung xem trước (10%)
+                   </h4>
+                   <div className="p-8 bg-rose-50/30 rounded-[2rem] border-2 border-dashed border-rose-100 text-xs text-gray-500 leading-relaxed italic relative overflow-hidden">
+                      {viewItem.preview}
+                      <div className="mt-6 text-center">
+                        <div className="h-px bg-gradient-to-r from-transparent via-rose-100 to-transparent mb-4"></div>
+                        <span className="text-rose-200">[Nội dung còn lại đã được mã hóa]</span>
+                      </div>
+                   </div>
+                   <button onClick={() => setViewItem({...viewItem, type: 'buy'})} className="w-full bg-rose-500 text-white py-4 rounded-2xl font-bold text-[10px] uppercase shadow-xl hover:bg-rose-600 transition-all">Mua mã kích hoạt ngay</button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                   <div className="p-8 bg-amber-50 rounded-[2rem] border border-amber-100 relative">
+                      <ShoppingBag size={20} className="absolute -top-3 -right-3 text-amber-400 bg-white rounded-full p-1 shadow-sm"/>
+                      <h4 className="text-xs font-black text-amber-700 mb-4 uppercase">Thông tin chuyển khoản</h4>
+                      <div className="space-y-3 text-[11px] text-amber-800 font-medium">
+                        <div className="flex justify-between border-b border-amber-100 pb-2"><span>Ngân hàng:</span> <span className="font-bold">MB Bank</span></div>
+                        <div className="flex justify-between border-b border-amber-100 pb-2"><span>Số tài khoản:</span> <span className="font-bold">1234.5678.9999</span></div>
+                        <div className="flex justify-between border-b border-amber-100 pb-2"><span>Số tiền:</span> <span className="font-bold">{viewItem.price.toLocaleString()}đ</span></div>
+                        <div className="flex justify-between pt-2"><span>Nội dung:</span> <span className="font-bold text-rose-600">{viewItem.code}</span></div>
+                      </div>
+                      <p className="mt-6 text-[9px] text-amber-600/70 italic text-center italic leading-relaxed">Sau khi chuyển khoản, Tiệm sẽ gửi mã kích hoạt qua Email/Zalo của bạn trong vòng 5 phút.</p>
+                   </div>
+                   <button onClick={() => { setViewItem(null); showToast("Yêu cầu đã được ghi nhận!", "info"); }} className="w-full bg-[#880E4F] text-white py-4 rounded-2xl font-bold text-[10px] uppercase shadow-xl hover:bg-black transition-all">Xác nhận đã thanh toán</button>
+                </div>
+              )}
+           </div>
+        </div>
+      )}
+
+      {/* Login Modal */}
+      {authMode && (
+         <div className="fixed inset-0 z-[100] bg-rose-950/20 backdrop-blur-md flex items-center justify-center p-4">
+           <form onSubmit={handleLogin} className="bg-white w-full max-w-xs rounded-[3rem] shadow-2xl p-10 space-y-6 animate-in zoom-in-95 relative overflow-hidden">
+              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-rose-300 via-rose-500 to-rose-300"></div>
+              <button type="button" onClick={() => setAuthMode(null)} className="absolute top-6 right-6 text-gray-300 hover:text-rose-500"><X size={18}/></button>
+              <div className="text-center space-y-2">
+                 <h3 className="text-2xl font-bold font-serif text-[#880E4F]">Ghé Tiệm</h3>
+                 <p className="text-[10px] text-gray-400 italic">Đăng nhập để lưu trữ kết quả học tập</p>
+              </div>
+              <div className="space-y-3">
+                <input name="email" type="email" required placeholder="Email của bạn..." className="w-full px-5 py-4 rounded-2xl bg-rose-50 text-xs outline-none focus:ring-2 ring-rose-100 font-medium transition-all" />
+                <input name="password" type="password" required placeholder="Mật khẩu..." className="w-full px-5 py-4 rounded-2xl bg-rose-50 text-xs outline-none focus:ring-2 ring-rose-100 font-medium transition-all" />
+              </div>
+              <button className="w-full bg-[#880E4F] text-white py-4 rounded-2xl font-bold text-[10px] uppercase tracking-widest shadow-lg hover:bg-rose-900 transition-all">Tiếp tục</button>
+              <p className="text-[8px] text-center text-gray-300 uppercase font-bold tracking-tighter">Bằng cách đăng nhập, bạn đồng ý với nội quy của Tiệm</p>
+           </form>
+         </div>
+      )}
+
+      {/* Global Toast */}
+      {toast && (
+        <div className={`fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-full text-white font-bold text-[10px] uppercase tracking-[0.2em] z-[200] animate-in slide-in-from-bottom-5 shadow-2xl flex items-center gap-3 ${toast.type === 'error' ? 'bg-red-500' : 'bg-[#AD1457]'}`}>
+          <Sparkles size={14}/> {toast.msg}
+        </div>
+      )}
+
+      <footer className="py-24 bg-white border-t border-rose-50 text-center space-y-8">
+         <div className="flex flex-col items-center gap-4">
+            <div className="w-10 h-10 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-500 shadow-sm"><Feather size={20}/></div>
+            <span className="text-lg font-bold font-serif italic text-[#880E4F]">Tiệm Chữ 𐙚</span>
+         </div>
+         <nav className="flex justify-center gap-8 text-[10px] font-black text-gray-300 uppercase tracking-widest">
+            <a href="#" className="hover:text-rose-400">Facebook</a>
+            <a href="#" className="hover:text-rose-400">Instagram</a>
+            <a href="#" className="hover:text-rose-400">TikTok</a>
+         </nav>
+         <p className="text-[9px] text-gray-300 font-bold uppercase tracking-[0.4em]">© 2024 • Crafted with Love for Block C</p>
+      </footer>
+
+      {/* Custom Global Styles */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        
+        :root {
+          font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .font-serif {
+          font-family: 'Playfair Display', serif;
+        }
+
+        body {
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Smooth scroll and scrollbar */
+        html {
+          scroll-behavior: smooth;
+        }
+        
+        ::-webkit-scrollbar {
+          width: 5px;
+        }
+        
+        ::-webkit-scrollbar-track {
+          background: #FFFBFB;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+          background: #FFE4E9;
+          border-radius: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+          background: #FDA4AF;
+        }
+
+        /* Textarea specific focus */
+        textarea:focus {
+          background-color: #fff;
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default App;
